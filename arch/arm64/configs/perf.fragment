@@ -32,6 +32,10 @@ CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y
 # build Full LTO, so both symbols are mandatory.
 CONFIG_LTO_CLANG=y
 CONFIG_THINLTO=y
+# MODVERSIONS emits 32-bit absolute __crc_* entries; ld.lld rejects the
+# resulting R_AARCH64_ABS32 relocations under LTO. The artifact ships no
+# external .ko modules, so CRC versioning is not needed.
+# CONFIG_MODVERSIONS is not set
 
 # --- Performance ---
 CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y

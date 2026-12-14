@@ -90,7 +90,15 @@ FTRACE must stay enabled: it selects `CONFIG_TRACING`, which declares the
   `LLVM=1 LLVM_IAS=1 HOSTCFLAGS="-fcommon" KCFLAGS="-Wno-error"`.
 - LTO: ThinLTO only — `CONFIG_LTO_CLANG=y` plus `CONFIG_THINLTO=y`. NEVER use
   Full LTO (`CONFIG_THINLTO` unset). This tree has no
-  `CONFIG_LTO_CLANG_THIN` symbol.
+  `CONFIG_LTO_CLANG_THIN` symbol. `# CONFIG_MODVERSIONS is not set` is a
+  mandatory ThinLTO guardrail: MODVERSIONS emits 32-bit absolute `__crc_*`
+  entries and `ld.lld` rejects the resulting `R_AARCH64_ABS32` relocations.
+  The build ships no external `.ko` modules, so CRC versioning is unnecessary.
+  The MTK vendor `ANDROID_DEFAULT_SETTING` previously did `select MODVERSIONS`;
+  that single select was removed from
+  `drivers/misc/mediatek/Kconfig.default` so the fragment guardrail can take
+  effect. `lto_lds()` in `scripts/link-vmlinux.sh` must use this tree's thin
+  archive name `built-in.o` (not `built-in.a`).
 - Package `Image.gz-dtb` (never bare `Image.gz`) in AnyKernel3. The zip must
   contain `anykernel.sh` and `Image.gz-dtb` at its root and must contain no
   `dtbo.img`.

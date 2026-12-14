@@ -128,3 +128,13 @@ out/
 *.zip
 Anykernel/
 clang*
+
+# Local device config dumps and audit logs (never commit)
+suzaku_stock.config
+audit.md
+
+# Project metadata must survive the kernel's ".*" ignore rule above
+!.github/
+!.github/**
+!.opencode/
+!.opencode/**

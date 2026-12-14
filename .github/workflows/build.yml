@@ -1,0 +1,357 @@
+name: Build begonia 4.14 Kernel
+
+# Manual-only CI. Nothing is built or published on push.
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_name:
+        description: "Kernel / release name"
+        required: false
+        default: "begonia-4.14-perf"
+        type: string
+      create_release:
+        description: "Create a GitHub Release with the AnyKernel3 zip"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ARCH: arm64
+  KBUILD_BUILD_USER: begonia-ci
+  KBUILD_BUILD_HOST: github-actions
+  CLANG_VERSION: clang-r522817
+  CLANG_URL: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r522817.tar.gz
+  KERNEL_NAME: ${{ github.event.inputs.kernel_name || 'begonia-4.14-perf' }}
+  ZIP_NAME: begonia-4.14-perf-AK3.zip
+  CCACHE_DIR: /home/runner/.ccache
+  CCACHE_MAXSIZE: 3G
+  CCACHE_COMPRESS: "true"
+
+jobs:
+  build:
+    name: Build Image.gz-dtb + AnyKernel3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h
+
+      - name: Install host build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache cpio curl flex git kmod \
+            libelf-dev libssl-dev lz4 python3 python-is-python3 unzip \
+            xz-utils zip zstd gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+          df -h
+
+      - name: Install AOSP Clang runtime compatibility
+        run: |
+          set -euo pipefail
+          if ! ldconfig -p | grep -q 'libtinfo.so.5' || \
+             ! ldconfig -p | grep -q 'libncurses.so.5'; then
+            curl -fsSL -o /tmp/libtinfo5.deb \
+              http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.2-0ubuntu2.1_amd64.deb
+            curl -fsSL -o /tmp/libncurses5.deb \
+              http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libncurses5_6.2-0ubuntu2.1_amd64.deb
+            sudo dpkg -i /tmp/libtinfo5.deb /tmp/libncurses5.deb || true
+          fi
+
+      - name: Cache AOSP Clang 18
+        id: clang-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/toolchain/clang-r522817
+          key: clang-r522817-${{ runner.os }}-v1
+
+      - name: Download AOSP Clang 18
+        if: steps.clang-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/toolchain/clang-r522817"
+          curl -fL --retry 3 --retry-delay 5 \
+            -o /tmp/clang-r522817.tar.gz "$CLANG_URL"
+          tar -xzf /tmp/clang-r522817.tar.gz \
+            -C "$GITHUB_WORKSPACE/toolchain/clang-r522817"
+          rm -f /tmp/clang-r522817.tar.gz
+          test -x "$GITHUB_WORKSPACE/toolchain/clang-r522817/bin/clang"
+
+      - name: Verify toolchain
+        run: |
+          set -euo pipefail
+          export PATH="$GITHUB_WORKSPACE/toolchain/clang-r522817/bin:$PATH"
+          echo "$GITHUB_WORKSPACE/toolchain/clang-r522817/bin" >> "$GITHUB_PATH"
+          test -x "$GITHUB_WORKSPACE/toolchain/clang-r522817/bin/clang"
+          clang --version
+          ld.lld --version
+          aarch64-linux-gnu-gcc --version | head -n 1
+          arm-linux-gnueabi-gcc --version | head -n 1
+          nproc
+          df -h
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ runner.os }}-${{ hashFiles('arch/arm64/configs/begonia_user_defconfig', 'arch/arm64/configs/perf.fragment') }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ hashFiles('arch/arm64/configs/begonia_user_defconfig', 'arch/arm64/configs/perf.fragment') }}-
+            ccache-${{ runner.os }}-
+
+      - name: Configure kernel (defconfig + perf.fragment)
+        run: |
+          set -euo pipefail
+          make ARCH=arm64 O=out begonia_user_defconfig
+          KCONFIG_CONFIG=out/.config \
+            ./scripts/kconfig/merge_config.sh -m out/.config \
+            arch/arm64/configs/perf.fragment
+          make ARCH=arm64 O=out olddefconfig
+          test -s out/.config
+          echo "--- merged config checks ---"
+          grep -E '^CONFIG_(LTO_CLANG|THINLTO|HZ_300|DEFAULT_BBR|ARM64_LSE_ATOMICS)=' out/.config || true
+
+      - name: Kconfig verification gate
+        run: |
+          set -euo pipefail
+          CFG=out/.config
+          fail() { echo "::error::$*"; exit 1; }
+          check_y() { grep -qx "CONFIG_$1=y" "$CFG" || fail "CONFIG_$1 is not =y"; }
+
+          # Mandatory Android 16 + Dynamic Partitions flags.
+          check_y BLK_DEV_DM
+          check_y DM_VERITY
+          check_y DM_VERITY_FEC
+          check_y EROFS_FS
+          check_y EROFS_FS_ZIP
+          check_y F2FS_FS
+          check_y PSI
+          check_y BPF
+          check_y BPF_SYSCALL
+          check_y CGROUP_BPF
+          check_y PSTORE
+          check_y PSTORE_RAM
+
+          # This tree has no CONFIG_ENERGY_MODEL; these are its MTK EAS flags.
+          check_y SCHED_TUNE
+          check_y DEFAULT_USE_ENERGY_AWARE
+          check_y CPU_FREQ_GOV_SCHEDUTIL
+          check_y CPU_FREQ_DEFAULT_GOV_SCHEDUTIL
+
+          # Performance baseline.
+          check_y CC_OPTIMIZE_FOR_PERFORMANCE
+          check_y HZ_300
+          check_y PREEMPT
+          check_y UCLAMP_TASK
+          check_y UCLAMP_TASK_GROUP
+          check_y ZRAM
+          check_y ZRAM_WRITEBACK
+          check_y CRYPTO_LZ4
+          check_y CRYPTO_ZSTD
+          check_y MQ_IOSCHED_DEADLINE
+          check_y MQ_IOSCHED_KYBER
+          check_y TCP_CONG_BBR
+          check_y DEFAULT_BBR
+          check_y NET_SCH_FQ
+          check_y NET_SCH_FQ_CODEL
+          check_y MTK_FPSGO_V3
+
+          # Mandatory default congestion control.
+          grep -qx 'CONFIG_DEFAULT_TCP_CONG="bbr"' "$CFG" \
+            || fail 'CONFIG_DEFAULT_TCP_CONG is not "bbr"'
+
+          # Appended-DTB boot image name.
+          grep -qx 'CONFIG_BUILD_ARM64_APPENDED_KERNEL_IMAGE_NAME="Image.gz-dtb"' "$CFG" \
+            || fail 'CONFIG_BUILD_ARM64_APPENDED_KERNEL_IMAGE_NAME is not "Image.gz-dtb"'
+
+          # ThinLTO only; never Full LTO.
+          check_y LTO_CLANG
+          check_y THINLTO
+          if grep -qx 'CONFIG_LTO_NONE=y' "$CFG"; then
+            fail 'LTO_NONE is selected; ThinLTO is required'
+          fi
+
+          # Hard guardrail: MT6785 4.14 instability.
+          if grep -qx 'CONFIG_ARM64_LSE_ATOMICS=y' "$CFG"; then
+            fail 'CONFIG_ARM64_LSE_ATOMICS must never be enabled on MT6785 4.14'
+          fi
+          grep -qx '# CONFIG_ARM64_LSE_ATOMICS is not set' "$CFG" \
+            || fail 'CONFIG_ARM64_LSE_ATOMICS is missing its explicit "is not set" line'
+
+          echo "Kconfig verification gate: PASS"
+          grep -E '^CONFIG_(BLK_DEV_DM|DM_VERITY|EROFS_FS|EROFS_FS_ZIP|F2FS_FS|PSI|BPF|BPF_SYSCALL|CGROUP_BPF|PSTORE|PSTORE_RAM|SCHED_TUNE|DEFAULT_USE_ENERGY_AWARE|CPU_FREQ_GOV_SCHEDUTIL|CPU_FREQ_DEFAULT_GOV_SCHEDUTIL|LTO_CLANG|THINLTO|HZ_300|DEFAULT_BBR|MTK_FPSGO_V3)=' "$CFG"
+          grep -E '^# CONFIG_(ARM64_LSE_ATOMICS|SCHED_DEBUG|FTRACE|KASAN|UBSAN) is not set' "$CFG" || true
+          grep -E '^CONFIG_DEFAULT_TCP_CONG=' "$CFG"
+          grep -E '^CONFIG_BUILD_ARM64_APPENDED_KERNEL_IMAGE_NAME=' "$CFG"
+
+      - name: Build Image.gz-dtb
+        run: |
+          set -euo pipefail
+          ccache -z || true
+          make -j"$(nproc)" ARCH=arm64 O=out Image.gz-dtb \
+            CC="ccache clang" \
+            LD=ld.lld \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            READELF=llvm-readelf \
+            STRIP=llvm-strip \
+            LLVM=1 \
+            LLVM_IAS=1 \
+            HOSTCFLAGS="-fcommon" \
+            KCFLAGS="-Wno-error" \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          ccache -s || true
+
+      - name: Verify Image.gz-dtb
+        run: |
+          set -euo pipefail
+          IMG=out/arch/arm64/boot/Image.gz-dtb
+          test -f "$IMG" || { echo "::error::missing $IMG"; exit 1; }
+          SIZE=$(stat -c%s "$IMG")
+          echo "Image.gz-dtb size: $SIZE bytes"
+          if [ "$SIZE" -le 10485760 ]; then
+            echo "::error::Image.gz-dtb is not larger than 10 MB"
+            exit 1
+          fi
+          # Truncate: exactly one Image.gz-dtb line. The zip line is appended later.
+          sha256sum "$IMG" > sha256sum.txt
+          cat sha256sum.txt
+
+      - name: Package AnyKernel3 (no dtbo/vbmeta/modules)
+        run: |
+          set -euo pipefail
+          rm -rf AnyKernel3
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+          rm -rf AnyKernel3/.git AnyKernel3/patch AnyKernel3/ramdisk AnyKernel3/modules
+          cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/Image.gz-dtb
+
+          cat > AnyKernel3/anykernel.sh <<'AK3EOF'
+          ### AnyKernel3 Ramdisk Mod Script
+          ## begonia 4.14 perf kernel
+
+          ### AnyKernel setup
+          # global properties
+          properties() { '
+          kernel.string=begonia 4.14 perf kernel (Linux 4.14 OpenELA)
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=begonia
+          device.name2=begoniain
+          supported.versions=11 - 16
+          supported.patchlevels=
+          supported.vendorpatchlevels=
+          '; } # end properties
+
+          ### AnyKernel install
+          # boot shell variables (current AnyKernel3 spelling; equivalent to
+          # block=/dev/block/by-name/boot, is_slot_device=0, ramdisk_compression=auto)
+          BLOCK=/dev/block/by-name/boot;
+          IS_SLOT_DEVICE=0;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          # import functions/variables and setup patching - see for reference (DO NOT REMOVE)
+          . tools/ak3-core.sh;
+
+          # boot install: kernel only. split_boot splits only; flash_boot repacks
+          # with the untouched split ramdisk, so the ROM's ramdisk is never unpacked
+          # or modified. No dtbo.img and no vbmeta.img are packaged.
+          split_boot;
+          flash_boot;
+          ## end install
+          AK3EOF
+
+          chmod 644 AnyKernel3/anykernel.sh
+          if find AnyKernel3 -type f \( -name 'dtbo.img' -o -name 'vbmeta.img' \) | grep -q .; then
+            echo "::error::forbidden dtbo/vbmeta image found in AnyKernel3"
+            exit 1
+          fi
+          (cd AnyKernel3 && zip -r9 "../${ZIP_NAME}" *)
+          unzip -l "${ZIP_NAME}"
+          unzip -Z1 "${ZIP_NAME}" > zip.list
+          grep -qx 'anykernel.sh' zip.list \
+            || { echo "::error::anykernel.sh is not at zip root"; exit 1; }
+          grep -qx 'Image.gz-dtb' zip.list \
+            || { echo "::error::Image.gz-dtb is not at zip root"; exit 1; }
+          if grep -qE '(^|/)dtbo\.img$' zip.list; then
+            echo "::error::dtbo.img must never be packaged"
+            exit 1
+          fi
+          if grep -qE '(^|/)(vbmeta|vbmeta_system)\.img$' zip.list; then
+            echo "::error::vbmeta must never be packaged"
+            exit 1
+          fi
+          if grep -qE '\.ko$' zip.list; then
+            echo "::error::external .ko modules must never be packaged"
+            exit 1
+          fi
+          # Append: exactly one zip line after the one Image.gz-dtb line.
+          sha256sum "${ZIP_NAME}" >> sha256sum.txt
+          ls -lh "${ZIP_NAME}"
+          cat sha256sum.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.KERNEL_NAME }}-artifacts
+          path: |
+            begonia-4.14-perf-AK3.zip
+            sha256sum.txt
+            out/.config
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create GitHub Release
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.create_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: begonia-4.14-perf-${{ github.run_number }}
+          name: ${{ env.KERNEL_NAME }} build ${{ github.run_number }}
+          body: |
+            Non-GKI Linux 4.14 OpenELA kernel for Xiaomi Redmi Note 8 Pro
+            (begonia / begoniain, MT6785).
+
+            Flashable AnyKernel3 zip, A-only (`is_slot_device=0`), boot
+            partition `/dev/block/by-name/boot`. Contains `Image.gz-dtb` only;
+            no dtbo.img, vbmeta, lk, preloader, or external .ko modules.
+
+            Verify the SHA-256 in `sha256sum.txt` before flashing.
+          files: |
+            begonia-4.14-perf-AK3.zip
+            sha256sum.txt
+            out/.config
+          generate_release_notes: true
+
+      - name: Build summary
+        run: |
+          {
+            echo "### begonia 4.14 build"
+            echo ''
+            echo '```'
+            cat sha256sum.txt
+            echo '```'
+            echo ''
+            echo "Artifact: \`begonia-4.14-perf-AK3.zip\`"
+          } >> "$GITHUB_STEP_SUMMARY"

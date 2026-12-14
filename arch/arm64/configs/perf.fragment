@@ -1,0 +1,67 @@
+# begonia 4.14 performance / Android 16 fragment
+# Merged onto arch/arm64/configs/begonia_user_defconfig by CI.
+# Never edit begonia_user_defconfig directly. Every symbol below was verified
+# against this tree's Kconfig files (see audit.md).
+
+# --- Android 16 + Dynamic Partitions baseline ---
+CONFIG_BLK_DEV_DM=y
+CONFIG_DM_VERITY=y
+CONFIG_DM_VERITY_FEC=y
+CONFIG_EROFS_FS=y
+CONFIG_EROFS_FS_ZIP=y
+CONFIG_F2FS_FS=y
+CONFIG_PSI=y
+CONFIG_BPF=y
+CONFIG_BPF_SYSCALL=y
+CONFIG_CGROUP_BPF=y
+CONFIG_PSTORE=y
+CONFIG_PSTORE_RAM=y
+
+# --- MTK EAS / schedutil ---
+# This 4.14 tree has no ENERGY_MODEL symbol. Its MTK EAS equivalent is
+# SCHED_TUNE + DEFAULT_USE_ENERGY_AWARE (already used by the begonia
+# defconfig); the CI gate checks both.
+CONFIG_SCHED_TUNE=y
+CONFIG_DEFAULT_USE_ENERGY_AWARE=y
+CONFIG_CPU_FREQ_GOV_SCHEDUTIL=y
+CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y
+
+# --- LTO: ThinLTO only, never Full LTO ---
+# This tree exposes LTO_CLANG (bool) plus the separate THINLTO bool; the
+# LTO_CLANG_THIN symbol does not exist. With THINLTO unset the tree would
+# build Full LTO, so both symbols are mandatory.
+CONFIG_LTO_CLANG=y
+CONFIG_THINLTO=y
+
+# --- Performance ---
+CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y
+CONFIG_HZ_300=y
+# CONFIG_HZ_250 is not set
+CONFIG_PREEMPT=y
+CONFIG_UCLAMP_TASK=y
+CONFIG_UCLAMP_TASK_GROUP=y
+CONFIG_ZRAM=y
+CONFIG_ZRAM_WRITEBACK=y
+CONFIG_CRYPTO_LZ4=y
+CONFIG_CRYPTO_ZSTD=y
+CONFIG_MQ_IOSCHED_DEADLINE=y
+CONFIG_MQ_IOSCHED_KYBER=y
+CONFIG_TCP_CONG_BBR=y
+CONFIG_DEFAULT_BBR=y
+# CONFIG_DEFAULT_BIC is not set
+# CONFIG_DEFAULT_CUBIC is not set
+# CONFIG_DEFAULT_RENO is not set
+CONFIG_NET_SCH_FQ=y
+CONFIG_NET_SCH_FQ_CODEL=y
+
+# --- Keep MTK FPSGO ---
+CONFIG_MTK_FPSGO_V3=y
+
+# --- Strip heavy debug bloat (keep PSTORE_RAM above) ---
+# CONFIG_SCHED_DEBUG is not set
+# CONFIG_FTRACE is not set
+# CONFIG_KASAN is not set
+# CONFIG_UBSAN is not set
+
+# --- Hard guardrail: MT6785 4.14 instability ---
+# CONFIG_ARM64_LSE_ATOMICS is not set

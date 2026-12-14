@@ -57,9 +57,10 @@ CONFIG_NET_SCH_FQ_CODEL=y
 # --- Keep MTK FPSGO ---
 CONFIG_MTK_FPSGO_V3=y
 
-# --- Strip heavy debug bloat (keep PSTORE_RAM above) ---
+# --- Strip heavy debug bloat (keep PSTORE_RAM and FTRACE: MTK CMDQ
+# --- uses event_trace_printk() under CONFIG_TRACING) ---
 # CONFIG_SCHED_DEBUG is not set
-# CONFIG_FTRACE is not set
+CONFIG_FTRACE=y
 # CONFIG_KASAN is not set
 # CONFIG_UBSAN is not set
 

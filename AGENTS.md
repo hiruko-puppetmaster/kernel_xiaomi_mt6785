@@ -75,8 +75,11 @@ options for:
 - `CONFIG_TCP_CONG_BBR=y`, `CONFIG_DEFAULT_BBR=y`
 - `CONFIG_NET_SCH_FQ=y`, `CONFIG_NET_SCH_FQ_CODEL=y`
 
-Strip heavy debug bloat (`CONFIG_SCHED_DEBUG`, `CONFIG_FTRACE`, `CONFIG_KASAN`,
-`CONFIG_UBSAN`) while keeping `CONFIG_PSTORE_RAM=y`.
+Strip heavy debug bloat (`CONFIG_SCHED_DEBUG`, `CONFIG_KASAN`,
+`CONFIG_UBSAN`) while keeping `CONFIG_PSTORE_RAM=y` and `CONFIG_FTRACE=y`.
+FTRACE must stay enabled: it selects `CONFIG_TRACING`, which declares the
+`event_trace_printk()` helpers used by the MTK CMDQ mailbox driver. Leave
+`CONFIG_FUNCTION_TRACER` unset.
 
 ## Build rules
 

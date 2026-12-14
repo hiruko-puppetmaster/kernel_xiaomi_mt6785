@@ -148,6 +148,11 @@ jobs:
           check_y PSTORE
           check_y PSTORE_RAM
 
+          # MTK CMDQ mailbox uses event_trace_printk(); FTRACE selects the
+          # hidden TRACING symbol that declares the trace helpers.
+          check_y FTRACE
+          check_y TRACING
+
           # This tree has no CONFIG_ENERGY_MODEL; these are its MTK EAS flags.
           check_y SCHED_TUNE
           check_y DEFAULT_USE_ENERGY_AWARE
@@ -195,8 +200,8 @@ jobs:
             || fail 'CONFIG_ARM64_LSE_ATOMICS is missing its explicit "is not set" line'
 
           echo "Kconfig verification gate: PASS"
-          grep -E '^CONFIG_(BLK_DEV_DM|DM_VERITY|EROFS_FS|EROFS_FS_ZIP|F2FS_FS|PSI|BPF|BPF_SYSCALL|CGROUP_BPF|PSTORE|PSTORE_RAM|SCHED_TUNE|DEFAULT_USE_ENERGY_AWARE|CPU_FREQ_GOV_SCHEDUTIL|CPU_FREQ_DEFAULT_GOV_SCHEDUTIL|LTO_CLANG|THINLTO|HZ_300|DEFAULT_BBR|MTK_FPSGO_V3)=' "$CFG"
-          grep -E '^# CONFIG_(ARM64_LSE_ATOMICS|SCHED_DEBUG|FTRACE|KASAN|UBSAN) is not set' "$CFG" || true
+          grep -E '^CONFIG_(BLK_DEV_DM|DM_VERITY|EROFS_FS|EROFS_FS_ZIP|F2FS_FS|PSI|BPF|BPF_SYSCALL|CGROUP_BPF|PSTORE|PSTORE_RAM|FTRACE|TRACING|SCHED_TUNE|DEFAULT_USE_ENERGY_AWARE|CPU_FREQ_GOV_SCHEDUTIL|CPU_FREQ_DEFAULT_GOV_SCHEDUTIL|LTO_CLANG|THINLTO|HZ_300|DEFAULT_BBR|MTK_FPSGO_V3)=' "$CFG"
+          grep -E '^# CONFIG_(ARM64_LSE_ATOMICS|SCHED_DEBUG|KASAN|UBSAN) is not set' "$CFG" || true
           grep -E '^CONFIG_DEFAULT_TCP_CONG=' "$CFG"
           grep -E '^CONFIG_BUILD_ARM64_APPENDED_KERNEL_IMAGE_NAME=' "$CFG"
 

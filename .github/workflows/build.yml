@@ -1,4 +1,4 @@
-name: Build begonia 4.14 Kernel
+name: Build Satetsu-Kesshu begonia 4.14 Kernel
 
 # Manual-only CI. Nothing is built or published on push.
 on:
@@ -7,7 +7,7 @@ on:
       kernel_name:
         description: "Kernel / release name"
         required: false
-        default: "begonia-4.14-perf"
+        default: "Satetsu-Kesshu-begonia-4.14"
         type: string
       create_release:
         description: "Create a GitHub Release with the AnyKernel3 zip"
@@ -24,12 +24,12 @@ defaults:
 
 env:
   ARCH: arm64
-  KBUILD_BUILD_USER: begonia-ci
-  KBUILD_BUILD_HOST: github-actions
+  KBUILD_BUILD_USER: hiruko
+  KBUILD_BUILD_HOST: Sunagakure
   CLANG_VERSION: clang-r522817
   CLANG_URL: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r522817.tar.gz
-  KERNEL_NAME: ${{ github.event.inputs.kernel_name || 'begonia-4.14-perf' }}
-  ZIP_NAME: begonia-4.14-perf-AK3.zip
+  KERNEL_NAME: ${{ github.event.inputs.kernel_name || 'Satetsu-Kesshu-begonia-4.14' }}
+  ZIP_NAME: Satetsu-Kesshu-begonia-4.14-AK3.zip
   CCACHE_DIR: /home/runner/.ccache
   CCACHE_MAXSIZE: 3G
   CCACHE_COMPRESS: "true"
@@ -148,6 +148,35 @@ jobs:
           check_y PSTORE
           check_y PSTORE_RAM
 
+          # Satetsu-Kesshu branding.
+          grep -qx 'CONFIG_LOCALVERSION="-Satetsu-Kesshu"' "$CFG" \
+            || fail 'CONFIG_LOCALVERSION is not "-Satetsu-Kesshu"'
+
+          # KernelSU-Next manual hooks + SuSFS.
+          check_y KSU
+          check_y KSU_MANUAL_HOOK
+          if grep -qx 'CONFIG_KSU_KPROBES_HOOK=y' "$CFG"; then
+            fail 'CONFIG_KSU_KPROBES_HOOK must stay disabled'
+          fi
+          grep -qx '# CONFIG_KPROBES is not set' "$CFG" \
+            || fail 'CONFIG_KPROBES must stay disabled on MT6785 4.14'
+          check_y KSU_SUSFS
+          check_y KSU_SUSFS_SUS_PATH
+          check_y KSU_SUSFS_SUS_MOUNT
+          check_y KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT
+          check_y KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT
+          check_y KSU_SUSFS_SUS_KSTAT
+          check_y KSU_SUSFS_SPOOF_UNAME
+          check_y KSU_SUSFS_ENABLE_LOG
+          check_y KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+          check_y KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
+          check_y KSU_SUSFS_OPEN_REDIRECT
+          check_y KSU_SUSFS_HAS_MAGIC_MOUNT
+          check_y KSU_SUSFS_TRY_UMOUNT
+          check_y KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT
+          grep -qx '# CONFIG_KSU_SUSFS_SUS_SU is not set' "$CFG" \
+            || fail 'CONFIG_KSU_SUSFS_SUS_SU must stay disabled'
+
           # MTK CMDQ mailbox uses event_trace_printk(); FTRACE selects the
           # hidden TRACING symbol that declares the trace helpers.
           check_y FTRACE
@@ -260,12 +289,12 @@ jobs:
 
           cat > AnyKernel3/anykernel.sh <<'AK3EOF'
           ### AnyKernel3 Ramdisk Mod Script
-          ## begonia 4.14 perf kernel
+          ## begonia 4.14 Satetsu-Kesshu kernel
 
           ### AnyKernel setup
           # global properties
           properties() { '
-          kernel.string=begonia 4.14 perf kernel (Linux 4.14 OpenELA)
+          kernel.string=Satetsu-Kesshu-4.14-KSUN-SuSFS by hiruko@Sunagakure
           do.devicecheck=1
           do.modules=0
           do.systemless=0
@@ -331,7 +360,7 @@ jobs:
         with:
           name: ${{ env.KERNEL_NAME }}-artifacts
           path: |
-            begonia-4.14-perf-AK3.zip
+            Satetsu-Kesshu-begonia-4.14-AK3.zip
             sha256sum.txt
             out/.config
           if-no-files-found: error
@@ -341,7 +370,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.create_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: begonia-4.14-perf-${{ github.run_number }}
+          tag_name: Satetsu-Kesshu-begonia-4.14-${{ github.run_number }}
           name: ${{ env.KERNEL_NAME }} build ${{ github.run_number }}
           body: |
             Non-GKI Linux 4.14 OpenELA kernel for Xiaomi Redmi Note 8 Pro
@@ -353,7 +382,7 @@ jobs:
 
             Verify the SHA-256 in `sha256sum.txt` before flashing.
           files: |
-            begonia-4.14-perf-AK3.zip
+            Satetsu-Kesshu-begonia-4.14-AK3.zip
             sha256sum.txt
             out/.config
           generate_release_notes: true
@@ -361,11 +390,11 @@ jobs:
       - name: Build summary
         run: |
           {
-            echo "### begonia 4.14 build"
+            echo "### Satetsu-Kesshu begonia 4.14 build"
             echo ''
             echo '```'
             cat sha256sum.txt
             echo '```'
             echo ''
-            echo "Artifact: \`begonia-4.14-perf-AK3.zip\`"
+            echo "Artifact: \`Satetsu-Kesshu-begonia-4.14-AK3.zip\`"
           } >> "$GITHUB_STEP_SUMMARY"

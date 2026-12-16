@@ -3,6 +3,35 @@
 # Never edit begonia_user_defconfig directly. Every symbol below was verified
 # against this tree's Kconfig files (see audit.md).
 
+# --- Satetsu-Kesshu branding ---
+CONFIG_LOCALVERSION="-Satetsu-Kesshu"
+
+# --- KernelSU-Next (manual hooks) + SuSFS ---
+# This tree has no KPROBES support for MT6785 4.14, so KernelSU-Next runs in
+# manual-hook mode. The hook call sites live in fs/exec.c, fs/open.c,
+# fs/read_write.c, fs/stat.c, drivers/input/input.c, kernel/reboot.c and
+# kernel/sys.c (prctl bridge).
+CONFIG_KSU=y
+# CONFIG_KSU_KPROBES_HOOK is not set
+CONFIG_KSU_MANUAL_HOOK=y
+# CONFIG_KPROBES is not set
+CONFIG_KSU_SUSFS=y
+CONFIG_KSU_SUSFS_SUS_PATH=y
+CONFIG_KSU_SUSFS_SUS_MOUNT=y
+CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y
+CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y
+CONFIG_KSU_SUSFS_SUS_KSTAT=y
+CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+CONFIG_KSU_SUSFS_ENABLE_LOG=y
+CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y
+CONFIG_KSU_SUSFS_TRY_UMOUNT=y
+CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y
+# sus_su.c/sus_su.h are not shipped in this tree.
+# CONFIG_KSU_SUSFS_SUS_SU is not set
+
 # --- Android 16 + Dynamic Partitions baseline ---
 CONFIG_BLK_DEV_DM=y
 CONFIG_DM_VERITY=y

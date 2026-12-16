@@ -133,6 +133,9 @@ clang*
 suzaku_stock.config
 audit.md
 
+# Downloaded CI artifacts (never commit)
+artifacts/
+
 # Project metadata must survive the kernel's ".*" ignore rule above
 !.github/
 !.github/**
